@@ -1144,10 +1144,14 @@ subtitle: Text(
             child: const Text('Закрыть'),
           ),
           if (imagesByFolder.values.any((files) => files.isNotEmpty))
-            OutlinedButton(
-              onPressed: () => Navigator.of(dialogContext).pop('compact'),
-              child: const Text('Компактный'),
-            ),
+              Tooltip(
+                message: 'Пробует уменьшить размер JPEG-страниц. '
+                    'Если WebP не меньше, сохраняет оригинал.',
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(dialogContext).pop('compact'),
+                  child: const Text('Компактный'),
+                 ),
+              ),
           FilledButton(
             onPressed: pdfsByFolder.values.any((files) => files.isNotEmpty) ||
                     imagesByFolder.values.any((files) => files.isNotEmpty)
