@@ -2051,25 +2051,7 @@ final pdfDirPath = p.join(p.dirname(path), 'pdf');
 
 d.execute('VACUUM INTO ?', [snapshot]);
 
-await Isolate.run(() async {
-await _materializeBackupPages(snapshot);
-final encoder = ZipFileEncoder();
-encoder.create(zipPath);
-try {
-await encoder.addFile(File(snapshot), 'MangaShelf.library');
-final pdfDir = Directory(pdfDirPath);
-if (await pdfDir.exists()) {
-await encoder.addDirectory(
-pdfDir,
-includeDirName: true,
-followLinks: false,
-level: ZipFileEncoder.STORE,
-);
-}
-} finally {
-await encoder.close();
-}
-});
+await _runZipBackup(snapshot, zipPath, pdfDirPath);
 
 await const MethodChannel('tdv/backup').invokeMethod<bool>(
 'saveBackup',
@@ -3193,4 +3175,29 @@ const SnackBar(content: Text('Не удалось прочитать PDF')),
 ),
 );
 }
+}
+Future<void> _runZipBackup(
+String snapshot,
+String zipPath,
+String pdfDirPath,
+) {
+return Isolate.run(() async {
+await _materializeBackupPages(snapshot);
+final encoder = ZipFileEncoder();
+encoder.create(zipPath);
+try {
+await encoder.addFile(File(snapshot), 'MangaShelf.library');
+final pdfDir = Directory(pdfDirPath);
+if (await pdfDir.exists()) {
+await encoder.addDirectory(
+pdfDir,
+includeDirName: true,
+followLinks: false,
+level: ZipFileEncoder.STORE,
+);
+}
+} finally {
+await encoder.close();
+}
+});
 }
