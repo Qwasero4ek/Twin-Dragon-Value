@@ -1420,7 +1420,7 @@ if (images.isNotEmpty) {
             await importImageFolder(
               item.title,
               item.tag,
-              images,
+              images.map((file) => _FolderImportFile.local(file)).toList(),
               compact: shouldImport == 'compact',
             );
 } else {
@@ -1494,7 +1494,7 @@ _folderBytesDone += bytes;
 Future<void> importImageFolder(
 String title,
 String? tag,
-    List<File> files, {
+    List<_FolderImportFile> files, {
     bool compact = false,
   }) async {
 final hashes = <String>[];
@@ -1504,35 +1504,44 @@ importDb.execute('BEGIN');
 for (final file in files) {
 _checkFolderImportCancelled();
 const maxPageBytes = 64 * 1024 * 1024;
-final pageName = p.basename(file.path);
-final input = await file.open();
-late final Uint8List bytes;
+final pageName = file.name;
+
+final bytes = await file.withLocalFile<Uint8List>((localFile) async {
+_checkFolderImportCancelled();
+final input = await localFile.open();
+
 try {
 final size = await input.length();
 if (size > maxPageBytes) {
 throw FormatException('Страница больше 64 МиБ: $pageName');
 }
 
-bytes = Uint8List(size);
+final data = Uint8List(size);
 var offset = 0;
+
 while (offset < size) {
 _checkFolderImportCancelled();
 final remaining = size - offset;
 final end = offset + (remaining > 65536 ? 65536 : remaining);
-final count = await input.readInto(bytes, offset, end);
+final count = await input.readInto(data, offset, end);
+
 if (count == 0) {
 throw FormatException('Файл изменился при чтении: $pageName');
 }
+
 offset += count;
 }
 
 if (await input.readByte() != -1) {
 throw FormatException('Файл изменился при чтении: $pageName');
 }
+
 _checkFolderImportCancelled();
+return data;
 } finally {
 await input.close();
 }
+});
         final storedBytes = compact ? await _compactFolderPage(bytes) : bytes;
         _checkFolderImportCancelled();
         final hash = sha256.convert(storedBytes).toString();
