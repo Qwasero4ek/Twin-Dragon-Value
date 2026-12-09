@@ -1385,7 +1385,12 @@ final files = images.isNotEmpty
 filesTotal += files.length;
 for (final file in files) {
 try {
-bytesTotal += await file.length();
+final int? size = await file.length();
+if (size == null) {
+sizeIncomplete = true;
+} else {
+bytesTotal += size;
+}
 } on FileSystemException {
 sizeIncomplete = true;
 }
