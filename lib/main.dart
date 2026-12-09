@@ -1263,11 +1263,11 @@ tag: name,
 if (!mounted) return;
 candidates.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
 const imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
-final pdfsByFolder = <String, List<File>>{};
-final imagesByFolder = <String, List<File>>{};
+final pdfsByFolder = <String, List<_FolderImportFile>>{};
+final imagesByFolder = <String, List<_FolderImportFile>>{};
 
-int compareFiles(File a, File b) =>
-natural(p.basename(a.path)).compareTo(natural(p.basename(b.path)));
+int compareFiles(_FolderImportFile a, _FolderImportFile b) =>
+natural(a.name).compareTo(natural(b.name));
 
 var scannedFolders = 0;
 var foundFiles = 0;
@@ -1276,8 +1276,8 @@ _archiveImportStatus =
 'Найдено папок: ${candidates.length}. Поиск изображений и PDF…';
 });
 for (final item in candidates) {
-final pdfs = <File>[];
-final images = <File>[];
+final pdfs = <_FolderImportFile>[];
+final images = <_FolderImportFile>[];
 
 await for (final entry in Directory(item.path).list(followLinks: false)) {
 if (!mounted) return;
@@ -1285,9 +1285,9 @@ if (entry is! File) continue;
 
 final extension = p.extension(entry.path).toLowerCase();
 if (extension == '.pdf') {
-pdfs.add(entry);
+pdfs.add(_FolderImportFile.local(entry));
 } else if (imageExtensions.contains(extension)) {
-images.add(entry);
+images.add(_FolderImportFile.local(entry));
 }
 }
 
@@ -1377,10 +1377,10 @@ var bytesTotal = 0;
 var sizeIncomplete = false;
 
 for (final item in ready) {
-final images = imagesByFolder[item.path] ?? const <File>[];
+final images = imagesByFolder[item.path] ?? const <_FolderImportFile>[];
 final files = images.isNotEmpty
 ? images
-: (pdfsByFolder[item.path] ?? const <File>[]);
+: (pdfsByFolder[item.path] ?? const <_FolderImportFile>[]);
 
 filesTotal += files.length;
 for (final file in files) {
@@ -1417,22 +1417,22 @@ if (!mounted) return;
 if (_stopFolderImportRequested) break;
 setState(() => _folderImportTitle = 'Тайтл: ${item.title}');
 
-final images = imagesByFolder[item.path] ?? const <File>[];
-final pdfs = pdfsByFolder[item.path] ?? const <File>[];
+final images = imagesByFolder[item.path] ?? const <_FolderImportFile>[];
+final pdfs = pdfsByFolder[item.path] ?? const <_FolderImportFile>[];
 
 try {
 if (images.isNotEmpty) {
             await importImageFolder(
               item.title,
               item.tag,
-              images.map((file) => _FolderImportFile.local(file)).toList(),
+              images,
               compact: shouldImport == 'compact',
             );
 } else {
 await importPdfChapters(
 item.title,
 item.tag,
-pdfs.map((file) => _FolderImportFile.local(file)).toList(),
+pdfs,
 );
 }
 imported++;
