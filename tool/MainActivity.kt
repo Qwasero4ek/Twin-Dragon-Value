@@ -1,6 +1,8 @@
 package tdv.template
 
 import android.app.Activity
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -17,6 +19,10 @@ override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 super.configureFlutterEngine(flutterEngine)
 MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdv/saf")
 .setMethodCallHandler { call, result ->
+if (call.method == "listChildren") {
+listSafChildren(call.argument<String>("uri"), result)
+return@setMethodCallHandler
+}
 if (call.method != "pickFolder") {
 result.notImplemented()
 return@setMethodCallHandler
@@ -185,6 +191,113 @@ source = null
 result.error(
 "COPY_FAILED",
 "Копия не сохранена; выбранный файл может быть неполным. ${e.message}",
+null
+)
+}
+}
+}.start()
+}
+private fun listSafChildren(
+uriText: String?,
+result: MethodChannel.Result
+) {
+if (uriText.isNullOrBlank()) {
+result.error("SAF_INVALID_URI", "Не указан URI папки.", null)
+return
+}
+
+Thread {
+try {
+val folderUri = Uri.parse(uriText)
+require(
+folderUri.scheme == "content" &&
+DocumentsContract.isTreeUri(folderUri)
+) {
+"Нужен URI папки, выбранной через системное окно."
+}
+
+val documentId =
+if (DocumentsContract.isDocumentUri(this, folderUri)) {
+DocumentsContract.getDocumentId(folderUri)
+} else {
+DocumentsContract.getTreeDocumentId(folderUri)
+}
+
+val childrenUri =
+DocumentsContract.buildChildDocumentsUriUsingTree(
+folderUri,
+documentId
+)
+
+val projection = arrayOf(
+DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+DocumentsContract.Document.COLUMN_MIME_TYPE,
+DocumentsContract.Document.COLUMN_SIZE
+)
+
+val entries = ArrayList<Map<String, Any?>>()
+val cursor = contentResolver.query(
+childrenUri, projection, null, null, null
+) ?: throw IllegalStateException(
+"Источник не вернул содержимое папки."
+)
+
+cursor.use { rows ->
+while (rows.moveToNext()) {
+val childId = rows.getString(0)
+?: throw IllegalStateException(
+"Источник вернул запись без идентификатора."
+)
+val name = rows.getString(1) ?: childId
+val mimeType = rows.getString(2)
+val childUri =
+DocumentsContract.buildDocumentUriUsingTree(
+folderUri,
+childId
+)
+
+entries.add(
+mapOf(
+"uri" to childUri.toString(),
+"name" to name,
+"mimeType" to mimeType,
+"isDirectory" to (
+mimeType ==
+DocumentsContract.Document.MIME_TYPE_DIR
+),
+"size" to (
+if (rows.isNull(3)) null else rows.getLong(3)
+)
+)
+)
+}
+
+if (rows.extras.getBoolean(
+DocumentsContract.EXTRA_LOADING, false
+)
+) {
+throw IllegalStateException(
+"Источник ещё загружает список. Повторите попытку."
+)
+}
+}
+
+runOnUiThread { result.success(entries) }
+} catch (e: SecurityException) {
+runOnUiThread {
+result.error(
+"SAF_ACCESS_DENIED",
+"Доступ к папке потерян. Выберите её повторно и разрешите чтение.",
+null
+)
+}
+} catch (e: Exception) {
+runOnUiThread {
+result.error(
+"SAF_LIST_FAILED",
+"Не удалось прочитать папку. Проверьте подключение USB " +
+"и доступ к источнику. ${e.message ?: ""}",
 null
 )
 }
