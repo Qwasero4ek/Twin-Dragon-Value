@@ -15,6 +15,151 @@ import 'package:pdfx/pdfx.dart' as pdfx;
 import 'dart:ui' as ui;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
+const _safChannel = MethodChannel('tdv/saf');
+
+Future<({String uri, bool persisted})?> _pickSafFolder() async {
+if (!Platform.isAndroid) {
+throw UnsupportedError(
+'Системный выбор папки через SAF доступен только на Android.',
+);
+}
+
+final response =
+await _safChannel.invokeMapMethod<String, dynamic>('pickFolder');
+
+// Пользователь закрыл системное окно без выбора папки.
+if (response == null) return null;
+
+final uriText = response['uri'];
+final persisted = response['persisted'];
+
+if (uriText is! String ||
+Uri.tryParse(uriText)?.scheme != 'content' ||
+persisted is! bool) {
+throw const FormatException(
+'Системный выбор папки вернул некорректный ответ. '
+'Выберите папку повторно.',
+);
+}
+
+return (uri: uriText, persisted: persisted);
+}
+typedef _SafEntry = ({
+String uri,
+String name,
+String? mimeType,
+bool isDirectory,
+int? size,
+});
+
+Future<List<_SafEntry>> _listSafChildren(String folderUri) async {
+if (!Platform.isAndroid) {
+throw UnsupportedError(
+'Чтение папки через SAF доступно только на Android.',
+);
+}
+
+if (Uri.tryParse(folderUri)?.scheme != 'content') {
+throw const FormatException('Некорректный URI папки.');
+}
+
+final response = await _safChannel.invokeListMethod<dynamic>(
+'listChildren',
+<String, dynamic>{'uri': folderUri},
+);
+
+if (response == null) {
+throw const FormatException(
+'Источник не вернул список содержимого папки.',
+);
+}
+
+final entries = <_SafEntry>[];
+
+for (final item in response) {
+if (item is! Map) {
+throw const FormatException(
+'Источник вернул некорректную запись папки.',
+);
+}
+
+final uri = item['uri'];
+final name = item['name'];
+final mimeType = item['mimeType'];
+final isDirectory = item['isDirectory'];
+final size = item['size'];
+
+if (uri is! String ||
+Uri.tryParse(uri)?.scheme != 'content' ||
+name is! String ||
+(mimeType != null && mimeType is! String) ||
+isDirectory is! bool ||
+(size != null && (size is! int || size < 0))) {
+throw const FormatException(
+'Источник вернул некорректные сведения о файле или папке.',
+);
+}
+
+entries.add((
+uri: uri,
+name: name,
+mimeType: mimeType as String?,
+isDirectory: isDirectory,
+size: size as int?,
+));
+}
+
+return entries;
+}
+Future<({String path, int size})> _copySafToCache(
+String fileUri, {
+int? expectedSize,
+}) async {
+if (!Platform.isAndroid) {
+throw UnsupportedError(
+'Копирование через SAF доступно только на Android.',
+);
+}
+
+if (Uri.tryParse(fileUri)?.scheme != 'content') {
+throw const FormatException('Некорректный URI файла.');
+}
+
+if (expectedSize != null && expectedSize < 0) {
+throw const FormatException(
+'Размер файла не может быть отрицательным.',
+);
+}
+
+final response =
+await _safChannel.invokeMapMethod<String, dynamic>(
+'copyToCache',
+<String, dynamic>{
+'uri': fileUri,
+'expectedSize': expectedSize,
+},
+);
+
+if (response == null) {
+throw const FormatException(
+'Источник не вернул результат копирования файла.',
+);
+}
+
+final path = response['path'];
+final size = response['size'];
+
+if (path is! String ||
+path.isEmpty ||
+size is! int ||
+size < 0) {
+throw const FormatException(
+'Получены некорректные сведения о временной копии.',
+);
+}
+
+return (path: path, size: size);
+}
 Future<Uint8List> _compactFolderPage(Uint8List original) async {
   const maxInputBytes = 8 * 1024 * 1024;
   if (original.length < 3 ||
