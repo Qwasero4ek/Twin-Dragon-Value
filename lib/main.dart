@@ -160,6 +160,58 @@ throw const FormatException(
 
 return (path: path, size: size);
 }
+class _FolderImportFile {
+_FolderImportFile.local(File file)
+: name = p.basename(file.path),
+_local = file,
+_saf = null;
+
+_FolderImportFile.saf(_SafEntry entry)
+: name = entry.name,
+_local = null,
+_saf = entry {
+if (entry.isDirectory) {
+throw ArgumentError('Для импорта нужен файл, а не папка.');
+}
+}
+
+final String name;
+final File? _local;
+final _SafEntry? _saf;
+
+Future<int?> length() async {
+final local = _local;
+if (local != null) return await local.length();
+return _saf!.size;
+}
+
+Future<T> withLocalFile<T>(
+Future<T> Function(File file) action,
+) async {
+final local = _local;
+
+// Обычный локальный источник не удаляем.
+if (local != null) return await action(local);
+
+final entry = _saf!;
+final copy = await _copySafToCache(
+entry.uri,
+expectedSize: entry.size,
+);
+final temporaryFile = File(copy.path);
+
+try {
+return await action(temporaryFile);
+} finally {
+try {
+await temporaryFile.delete();
+} on FileSystemException catch (error) {
+// Ошибка очистки не должна скрывать результат обработки.
+debugPrint('Не удалось удалить временную копию SAF: $error');
+}
+}
+}
+}
 Future<Uint8List> _compactFolderPage(Uint8List original) async {
   const maxInputBytes = 8 * 1024 * 1024;
   if (original.length < 3 ||
