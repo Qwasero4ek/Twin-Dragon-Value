@@ -19,6 +19,14 @@ override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 super.configureFlutterEngine(flutterEngine)
 MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdv/saf")
 .setMethodCallHandler { call, result ->
+if (call.method == "copyToCache") {
+copySafToCache(
+call.argument<String>("uri"),
+call.argument<Number>("expectedSize")?.toLong(),
+result
+)
+return@setMethodCallHandler
+}
 if (call.method == "listChildren") {
 listSafChildren(call.argument<String>("uri"), result)
 return@setMethodCallHandler
@@ -298,6 +306,102 @@ result.error(
 "SAF_LIST_FAILED",
 "Не удалось прочитать папку. Проверьте подключение USB " +
 "и доступ к источнику. ${e.message ?: ""}",
+null
+)
+}
+}
+}.start()
+}
+private fun copySafToCache(
+uriText: String?,
+expectedSize: Long?,
+result: MethodChannel.Result
+) {
+if (uriText.isNullOrBlank()) {
+result.error("SAF_INVALID_URI", "Не указан URI файла.", null)
+return
+}
+
+Thread {
+var temporaryFile: File? = null
+
+try {
+val uri = Uri.parse(uriText)
+require(uri.scheme == "content") {
+"Для чтения нужен content:// URI файла."
+}
+require(expectedSize == null || expectedSize >= 0L) {
+"Размер файла не может быть отрицательным."
+}
+
+val localFile = File.createTempFile(
+"tdv-saf-",
+".part",
+cacheDir
+)
+temporaryFile = localFile
+
+val input = contentResolver.openInputStream(uri)
+?: throw java.io.IOException(
+"Источник не открыл файл для чтения."
+)
+
+var copiedBytes = 0L
+
+input.use { sourceStream ->
+localFile.outputStream().use { output ->
+val buffer = ByteArray(256 * 1024)
+
+while (true) {
+val count = sourceStream.read(buffer)
+if (count < 0) break
+if (count == 0) continue
+
+output.write(buffer, 0, count)
+copiedBytes += count.toLong()
+}
+
+output.flush()
+output.fd.sync()
+}
+
+if (expectedSize != null && copiedBytes != expectedSize) {
+throw java.io.IOException(
+"Размер копии отличается от ожидаемого: " +
+"$copiedBytes из $expectedSize байт."
+)
+}
+
+if (localFile.length() != copiedBytes) {
+throw java.io.IOException(
+"Временная копия записана не полностью."
+)
+}
+}
+
+val response = mapOf(
+"path" to localFile.absolutePath,
+"size" to copiedBytes
+)
+
+runOnUiThread { result.success(response) }
+} catch (e: SecurityException) {
+runCatching { temporaryFile?.delete() }
+runOnUiThread {
+result.error(
+"SAF_ACCESS_DENIED",
+"Доступ к файлу потерян. Выберите папку повторно " +
+"и разрешите чтение.",
+null
+)
+}
+} catch (e: Exception) {
+runCatching { temporaryFile?.delete() }
+runOnUiThread {
+result.error(
+"SAF_READ_FAILED",
+"Не удалось скопировать файл. Проверьте подключение USB, " +
+"доступ к источнику и свободное место. ${e.message ?: ""}",
 null
 )
 }
