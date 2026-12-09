@@ -11,10 +11,47 @@ class MainActivity : FlutterActivity() {
 private val requestBackup = 7301
 private var pending: MethodChannel.Result? = null
 private var source: File? = null
-
+private val requestFolder = 7302
+private var pendingFolder: MethodChannel.Result? = null
 override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 super.configureFlutterEngine(flutterEngine)
+MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdv/saf")
+.setMethodCallHandler { call, result ->
+if (call.method != "pickFolder") {
+result.notImplemented()
+return@setMethodCallHandler
+}
 
+if (pendingFolder != null) {
+result.error(
+"SAF_BUSY",
+"Окно выбора папки уже открыто",
+null
+)
+return@setMethodCallHandler
+}
+
+val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+addFlags(
+Intent.FLAG_GRANT_READ_URI_PERMISSION or
+Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+)
+}
+
+pendingFolder = result
+
+try {
+startActivityForResult(intent, requestFolder)
+} catch (e: Exception) {
+pendingFolder = null
+result.error(
+"SAF_PICKER_FAILED",
+"Не удалось открыть системный выбор папки: ${e.message}",
+null
+)
+}
+}
 MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tdv/backup")
 .setMethodCallHandler { call, result ->
 if (call.method != "saveBackup") {
@@ -57,7 +94,62 @@ result.error("PICKER_FAILED", e.message, null)
 
 override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
 super.onActivityResult(requestCode, resultCode, data)
+
+if (requestCode == requestFolder) {
+val folderResult = pendingFolder
+pendingFolder = null
+
+if (folderResult == null) return
+
+if (resultCode != Activity.RESULT_OK) {
+folderResult.success(null)
+return
+}
+
+val uri = data?.data
+if (uri == null || uri.scheme != "content") {
+folderResult.error(
+"SAF_INVALID_URI",
+"Системный выбор папки не вернул корректный URI. Выберите папку повторно.",
+null
+)
+return
+}
+
+val grantedFlags = data.flags
+if ((grantedFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+folderResult.error(
+"SAF_ACCESS_DENIED",
+"Нет разрешения на чтение папки. Выберите её повторно и разрешите доступ.",
+null
+)
+return
+}
+
+var persisted = false
+if ((grantedFlags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+try {
+contentResolver.takePersistableUriPermission(
+uri,
+Intent.FLAG_GRANT_READ_URI_PERMISSION
+)
+persisted = true
+} catch (_: SecurityException) {
+// Временный доступ может работать и без сохранения разрешения.
+}
+}
+
+folderResult.success(
+mapOf(
+"uri" to uri.toString(),
+"persisted" to persisted
+)
+)
+return
+}
+
 if (requestCode != requestBackup) return
+
 
 val result = pending ?: return
 val file = source
