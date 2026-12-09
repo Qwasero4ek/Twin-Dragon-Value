@@ -1213,9 +1213,16 @@ return (meta['Жанры']?.toString() ?? '')
   }
  }
  Future<void> previewFolderImport() async {
-final rootPath = await FilePicker.platform.getDirectoryPath(
+final String? rootPath;
+if (Platform.isAndroid) {
+final picked = await _pickSafFolder();
+if (!mounted || picked == null) return;
+rootPath = picked.uri;
+} else {
+rootPath = await FilePicker.platform.getDirectoryPath(
 dialogTitle: 'Выберите корневую папку библиотеки',
 );
+}
 if (rootPath == null || !mounted) return;
 
 setState(() {
@@ -1238,6 +1245,42 @@ return true;
 return false;
 }
 
+if (Uri.tryParse(rootPath)?.scheme == 'content') {
+Future<bool> hasDirectSafPages(String uri) async {
+final entries = await _listSafChildren(uri);
+return entries.any((entry) =>
+!entry.isDirectory &&
+pageExtensions.contains(p.extension(entry.name).toLowerCase()));
+}
+
+final folders = await _listSafChildren(rootPath);
+if (!mounted) return;
+for (final folder in folders) {
+if (!mounted) return;
+if (!folder.isDirectory) continue;
+
+if (await hasDirectSafPages(folder.uri)) {
+if (!mounted) return;
+candidates.add((path: folder.uri, title: folder.name, tag: null));
+continue;
+}
+
+final children = await _listSafChildren(folder.uri);
+if (!mounted) return;
+for (final child in children) {
+if (!mounted) return;
+if (!child.isDirectory) continue;
+if (await hasDirectSafPages(child.uri)) {
+if (!mounted) return;
+candidates.add((
+path: child.uri,
+title: child.name,
+tag: folder.name,
+));
+}
+}
+}
+} else {
 await for (final folder in Directory(rootPath).list(followLinks: false)) {
 if (!mounted) return;
 if (folder is! Directory) continue;
@@ -1259,6 +1302,8 @@ tag: name,
 }
 }
 }
+}
+
 
 if (!mounted) return;
 candidates.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
@@ -1279,10 +1324,22 @@ for (final item in candidates) {
 final pdfs = <_FolderImportFile>[];
 final images = <_FolderImportFile>[];
 
+if (Uri.tryParse(item.path)?.scheme == 'content') {
+final entries = await _listSafChildren(item.path);
+if (!mounted) return;
+for (final entry in entries) {
+if (entry.isDirectory) continue;
+final extension = p.extension(entry.name).toLowerCase();
+if (extension == '.pdf') {
+pdfs.add(_FolderImportFile.saf(entry));
+} else if (imageExtensions.contains(extension)) {
+images.add(_FolderImportFile.saf(entry));
+}
+}
+} else {
 await for (final entry in Directory(item.path).list(followLinks: false)) {
 if (!mounted) return;
 if (entry is! File) continue;
-
 final extension = p.extension(entry.path).toLowerCase();
 if (extension == '.pdf') {
 pdfs.add(_FolderImportFile.local(entry));
@@ -1290,6 +1347,8 @@ pdfs.add(_FolderImportFile.local(entry));
 images.add(_FolderImportFile.local(entry));
 }
 }
+}
+
 
 pdfs.sort(compareFiles);
 images.sort(compareFiles);
