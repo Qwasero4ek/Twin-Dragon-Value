@@ -1424,7 +1424,11 @@ if (images.isNotEmpty) {
               compact: shouldImport == 'compact',
             );
 } else {
-await importPdfChapters(item.title, item.tag, pdfs);
+await importPdfChapters(
+item.title,
+item.tag,
+pdfs.map((file) => _FolderImportFile.local(file)).toList(),
+);
 }
 imported++;
 } catch (error) {
@@ -1566,7 +1570,7 @@ importDb.dispose();
 Future<void> importPdfChapters(
 String title,
 String? tag,
-List<File> files,
+List<_FolderImportFile> files,
 ) async {
 if (files.isEmpty) return;
 
@@ -1597,7 +1601,10 @@ final name = '$id-${i + 1}.pdf';
 final target = File(p.join(dir.path, name));
 
 targets.add(target);
-await source.copy(target.path);
+await source.withLocalFile<void>((localFile) async {
+_checkFolderImportCancelled();
+await localFile.copy(target.path);
+});
  _checkFolderImportCancelled();
 
 final document = await pdfx.PdfDocument.openFile(target.path);
@@ -1605,7 +1612,7 @@ await document.close();
  _checkFolderImportCancelled();
 
 names.add(name);
-chapterNames[name] = p.basenameWithoutExtension(source.path);
+chapterNames[name] = p.basenameWithoutExtension(source.name);
 _recordFolderFile(await target.length());
 }
 
